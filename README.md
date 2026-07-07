@@ -33,18 +33,21 @@ Make sure you have Python installed on your system.
 ### 1. Clone the repository and navigate to the project directory:
 ```bash
 cd PATH_TO_YOUR_THE_FOLDER
+```
 
 ### 2. Install all required dependencies:
 ```bash
 pip install -r requirements.txt
+```
 
 ### 3. Set API-key:
 ```bash
 set OPENAI_API_KEY=your_actual_api_key_here
-
+```
 ---
 
-## Execution & Demo Instructions
+## Execution & Demo Instructions:
 To launch the interactive Web user interface, execute the following command in your terminal:
 ```bash
 python -m streamlit run app.py
+```
