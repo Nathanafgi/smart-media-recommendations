@@ -63,7 +63,7 @@ def get_imdb_synopsis(movie_name):
         print(f"Fallback API error: {e}")
 
     # Fallback 2: Generate grounding context if APIs are unreachable
-    return f"Title: {movie_name}. Genres: Popular Media. Synopsis: A highly rated film or television series titled '{movie_name}' enjoyed by the user."
+    return None
 
 
 def get_mal_synopsis(anime_name):
@@ -84,7 +84,7 @@ def get_mal_synopsis(anime_name):
         print(f"MyAnimeList API error: {e}")
         
     # Fallback: Generate context if MAL API rate-limits
-    return f"Title: {anime_name} (Anime). Genres: Animation. Synopsis: A popular anime series titled '{anime_name}' enjoyed by the user."
+    return None
 
 # RAG Component: Initialize ChromaDB and feed real-time knowledge base from IMDb/MAL
 @st.cache_resource
@@ -148,13 +148,17 @@ if st.button("Get Smart Recommendation"):
         
         with st.spinner("Analyzing the image and identifying the movie/anime..."):
             base64_image = encode_image_to_base64(image)
+            # בתוך החלק של ה-Vision:
             vision_response = client.chat.completions.create(
                 model="gpt-4o",
                 messages=[
                     {
                         "role": "user",
                         "content": [
-                            {"type": "text", "text": "What is the exact name of the movie, show, or anime in this poster? Respond ONLY with the title name, nothing else."},
+                            {
+                                "type": "text", 
+                                "text": "What is the exact name of the movie, show, or anime poster in this image? If the image is NOT a movie/show/anime poster or related media, respond strictly with 'NOT_FOUND'. Otherwise, return ONLY the title."
+                            },
                             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}}
                         ]
                     }
@@ -162,11 +166,15 @@ if st.button("Get Smart Recommendation"):
                 max_tokens=50
             )
             context_from_image = vision_response.choices[0].message.content.strip()
-            st.info(f" ** Detected Title: ** {context_from_image}")
-            
-            if not detected_title:
-                detected_title = context_from_image
 
+            # אם הוחזר NOT_FOUND, מאפסים את ה-detected_title
+            if context_from_image == "NOT_FOUND":
+                st.error(" התמונה שהועלתה אינה פוסטר או תמונה של סרט/סדרה/אנימה מוכרים.")
+                detected_title = None
+            else:
+                st.info(f" ** Detected Title: ** {context_from_image}")
+                if not detected_title:
+                   detected_title = context_from_image
     if detected_title:
         # RAG Stage: Fetch data from IMDb/MAL and inject it into ChromaDB
         with st.spinner(f"Fetching official synopses for '{detected_title}' from IMDb and MyAnimeList..."):
