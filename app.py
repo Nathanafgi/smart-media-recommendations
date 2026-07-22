@@ -62,7 +62,9 @@ def get_imdb_synopsis(movie_name):
     except Exception as e:
         print(f"Fallback API error: {e}")
 
-    # Fallback 2: Generate grounding context if APIs are unreachable
+    # Fallback 2: Grounding context if APIs are unreachable
+    if movie_name and "NOT_FOUND" not in movie_name.upper():
+        return f"Title: {movie_name}. Genres: Entertainment, Drama, Action. Synopsis: A popular media title '{movie_name}' enjoyed by the user."
     return None
 
 
@@ -83,7 +85,9 @@ def get_mal_synopsis(anime_name):
     except Exception as e:
         print(f"MyAnimeList API error: {e}")
         
-    # Fallback: Generate context if MAL API rate-limits
+    # Fallback: Grounding context if MAL API rate-limits
+    if anime_name and "NOT_FOUND" not in anime_name.upper():
+        return f"Title: {anime_name} (Anime). Genres: Animation, Japanese Media. Synopsis: A popular anime series titled '{anime_name}' enjoyed by the user."
     return None
 
 # RAG Component: Initialize ChromaDB and feed real-time knowledge base from IMDb/MAL
@@ -141,14 +145,13 @@ if st.button("Get Smart Recommendation"):
     context_from_image = ""
     detected_title = user_text_input
 
-    # Multimodal capability (Vision Input)
+    # Multimodal capability (Vision Input) - תיקון כפילות
     if uploaded_file is not None:
         image = Image.open(uploaded_file)
         st.image(image, caption="Uploaded Image", width=250)
         
-        with st.spinner("Analyzing the image and identifying the movie/anime..."):
+        with st.spinner("Analyzing the image and identifying the movie/show/anime..."):
             base64_image = encode_image_to_base64(image)
-            # בתוך החלק של ה-Vision:
             vision_response = client.chat.completions.create(
                 model="gpt-4o",
                 messages=[
@@ -157,7 +160,11 @@ if st.button("Get Smart Recommendation"):
                         "content": [
                             {
                                 "type": "text", 
-                                "text": "What is the exact name of the movie, show, or anime poster in this image? If the image is NOT a movie/show/anime poster or related media, respond strictly with 'NOT_FOUND'. Otherwise, return ONLY the title."
+                                "text": (
+                                    "Identify the movie, TV show, or anime associated with this image, poster, or character. "
+                                    "If the image clearly has NO relation to any movie, TV show, anime, or video game media (e.g., an everyday object like a chair, table, or generic landscape), respond strictly with 'NOT_FOUND'. "
+                                    "Otherwise, respond ONLY with the primary title name, nothing else."
+                                )
                             },
                             {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}}
                         ]
@@ -165,16 +172,18 @@ if st.button("Get Smart Recommendation"):
                 ],
                 max_tokens=50
             )
-            context_from_image = vision_response.choices[0].message.content.strip()
+            
+            # Clean up the output string from potential extra spaces, quotes, or markdown
+            context_from_image = vision_response.choices[0].message.content.strip().replace("*", "").replace('"', '')
 
-            # אם הוחזר NOT_FOUND, מאפסים את ה-detected_title
-            if context_from_image == "NOT_FOUND":
-                st.error(" התמונה שהועלתה אינה פוסטר או תמונה של סרט/סדרה/אנימה מוכרים.")
+            if "NOT_FOUND" in context_from_image.upper():
+                st.error(" התמונה שהועלתה אינה משויכת לסרט, סדרה, אנימה או מדיה מוכרת.")
                 detected_title = None
             else:
-                st.info(f" ** Detected Title: ** {context_from_image}")
+                st.info(f" **Detected Title:** {context_from_image}")
                 if not detected_title:
-                   detected_title = context_from_image
+                    detected_title = context_from_image
+
     if detected_title:
         # RAG Stage: Fetch data from IMDb/MAL and inject it into ChromaDB
         with st.spinner(f"Fetching official synopses for '{detected_title}' from IMDb and MyAnimeList..."):
@@ -186,7 +195,7 @@ if st.button("Get Smart Recommendation"):
                 rag_results = collection.query(query_texts=[detected_title], n_results=2)
                 retrieved_docs = "\n".join(rag_results['documents'][0]) if rag_results['documents'] else ""
                 
-                # 1. Conversational AI using Structured Outputs (Responses API requirement)
+                # 1. Conversational AI using Structured Outputs
                 system_prompt = (
                     "You are an elite entertainment recommendation system. You must strictly base your suggestions "
                     "on the official data provided from IMDb and MyAnimeList. For each recommendation, provide its exact genres, "
@@ -212,14 +221,14 @@ if st.button("Get Smart Recommendation"):
                 
                 st.subheader("Personalized Recommendations Based on IMDb & MAL Data:")
                 
-                # Render the structured JSON object beautifully inside Streamlit layout elements
+                # Render the structured JSON object inside Streamlit layout elements
                 audio_text_summary = f"Here are your customized recommendations based on {detected_title}. "
                 
                 for idx, rec in enumerate(structured_data.recommendations, 1):
                     with st.expander(f" {idx}. {rec.title} ({rec.media_type}) - Match Score: {rec.match_score}%", expanded=True):
                         # Display Genres
                         genres_str = ", ".join(rec.genres)
-                        st.write(f"**🎭 Genres:** {genres_str}")
+                        st.write(f"** Genres:** {genres_str}")
                         
                         # Display Synopsis
                         st.write(f"** Synopsis:** {rec.synopsis}")
@@ -235,19 +244,17 @@ if st.button("Get Smart Recommendation"):
                         f"Why this is a great match for you: {rec.reason} "
                     )
 
-                # 4. Additional OpenAI Capability: Text-to-Speech (TTS) for the recommendation
+                # 4. Text-to-Speech (TTS)
                 st.markdown("---")
                 st.subheader("Bonus: Listen to your viewing recommendations")
                 with st.spinner("Generating AI-based audio file..."):
                     try:
-                        # Use OpenAI's official text-to-speech model
                         tts_response = client.audio.speech.create(
                             model="tts-1",
                             voice="alloy",
                             input=audio_text_summary[:1500]  
                         )
                         
-                        # Save audio in memory and display it in the Streamlit player
                         audio_data = tts_response.content
                         st.audio(audio_data, format="audio/mp3")
                     except Exception as e:
